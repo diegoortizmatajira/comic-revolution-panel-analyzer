@@ -4,6 +4,7 @@ import zipfile
 from pathlib import Path
 
 import pytest
+from app.evaluation import export_dataset as ed
 from app.evaluation.export_dataset import (
     Box,
     ExportError,
@@ -15,6 +16,7 @@ from app.evaluation.export_dataset import (
     natural_key,
     parse_panels,
     partial_overlap,
+    screen_archives,
     split_groups,
     to_yolo_line,
     write_dataset,
@@ -269,3 +271,50 @@ def test_page_base_is_read_from_the_environment(monkeypatch: pytest.MonkeyPatch)
     monkeypatch.setenv("PANELS_EXPORT_PAGE_BASE", "2")
     with pytest.raises(ValueError, match="page_base"):
         ExportSettings(_env_file=None)
+
+
+def test_books_that_do_not_match_the_database_are_skipped(tmp_path: Path) -> None:
+    make_cbz(tmp_path / "ok.cbz", 3)
+    make_cbz(tmp_path / "grew.cbz", 4)  # the database recorded 3 pages
+    (tmp_path / "bad.cbz").write_bytes(b"not a zip")
+    rows = [
+        row("ok", 1, page_count=3),
+        row("ok", 7, page_count=3),  # outside the archive
+        row("grew", 1, page_count=3),
+        row("gone", 1, page_count=3),
+        row("bad", 1, page_count=3),
+    ]
+    s = settings(tmp_path)
+    samples, _ = build_samples(rows, s)
+    kept, dropped, problems = screen_archives(samples, s)
+    assert [x.sample_id for x in kept] == ["ok-p0001"]
+    assert dict(dropped) == {
+        "page-outside-archive": 1,
+        "page-count-mismatch": 1,
+        "cbz-missing": 1,
+        "cbz-unreadable": 1,
+    }
+    assert problems["grew.cbz"] == "page-count-mismatch"
+    write_dataset(kept, s, force=False)  # nothing left that can fail
+
+
+def test_main_aborts_when_too_many_pages_are_lost(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    make_cbz(tmp_path / "ok.cbz", 3)
+    rows = [row("ok", 1, page_count=3), row("gone", 1, page_count=3), row("gone", 2, page_count=3)]
+    monkeypatch.setattr(ed, "fetch_rows", lambda *_: rows)
+    for key, value in {
+        "DB_URL": "postgresql://x",
+        "PAGE_BASE": "0",
+        "BOOKS_ROOT": str(tmp_path),
+        "OUTPUT_DIR": str(tmp_path / "ds"),
+        "FIXTURES_DIR": "",
+        "MAX_GROUP_SHARE": "1",
+    }.items():
+        monkeypatch.setenv(f"PANELS_EXPORT_{key}", value)
+    assert ed.main(["--dry-run"]) == 1
+    assert "do not match the database" in capsys.readouterr().err
+    monkeypatch.setenv("PANELS_EXPORT_MAX_ARCHIVE_DROP_SHARE", "0.9")
+    assert ed.main(["--dry-run"]) == 0
+    assert "skipped book: gone.cbz (cbz-missing)" in capsys.readouterr().out

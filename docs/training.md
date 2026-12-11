@@ -31,8 +31,11 @@ samples/dataset/
 * Pages are dropped when the file is missing, the detector fell back to the whole page, fewer
   than `PANELS_EXPORT_MIN_PANELS` panels were found, panels partially overlap each other (more than
   `PANELS_EXPORT_MAX_OVERLAP` of the smaller one, but not an inset lying inside another panel), or the JSON cannot be read. The summary lists each reason.
-* The export stops with an error, instead of skipping, when the CBZ is missing, its page count
-  differs from the database, or a page lies outside the archive.
+* Books are skipped, and listed in the summary, when the CBZ is missing or unreadable, its page
+  count differs from the database (a page may have been added or removed, which would shift every
+  label after it) or a page lies outside the archive. The export aborts instead when more than
+  `PANELS_EXPORT_MAX_ARCHIVE_DROP_SHARE` of the pages are lost: that points to a wrong
+  `PANELS_EXPORT_PAGE_BASE` or `PANELS_EXPORT_BOOKS_ROOT`, not to a few edited books.
 
 ## Running it
 

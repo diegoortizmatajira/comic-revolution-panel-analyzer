@@ -66,6 +66,9 @@ class ExportSettings(BaseSettings):
     min_panels: int = Field(default=1, ge=1)
     max_overlap: float = Field(default=0.15, ge=0, le=1)
     max_group_share: float = Field(default=0.25, gt=0, le=1)
+    # Abort when more than this share of the pages sit in books that do not match the database
+    # (a wrong PAGE_BASE or a moved library shows up as a large share, a few edited books do not).
+    max_archive_drop_share: float = Field(default=0.10, ge=0, le=1)
     max_pages: int | None = Field(default=None, gt=0)
     # Deliberately without a default: a wrong value silently pairs every label with the wrong page.
     page_base: Literal[0, 1] | None = None
@@ -312,6 +315,52 @@ def fixture_samples(fixtures_dir: Path) -> list[Sample]:
     return samples
 
 
+def screen_archives(
+    samples: Sequence[Sample], settings: ExportSettings
+) -> tuple[list[Sample], Counter[str], dict[str, str]]:
+    """Drop the pages of books whose CBZ no longer matches the database.
+
+    A CBZ with a different page count than the analysis recorded may have gained or lost a page
+    anywhere, which would put every later label on the wrong image, so its pages are not used.
+    Returns the usable samples, the dropped count per reason and the reason per book.
+    """
+    inspected: dict[Path, tuple[str | None, int]] = {}
+    problems: dict[str, str] = {}
+    dropped: Counter[str] = Counter()
+    kept: list[Sample] = []
+    for sample in samples:
+        row = sample.row
+        if row is None:
+            kept.append(sample)
+            continue
+        book = resolve_book(row.file_name, settings.books_root)
+        if book not in inspected:
+            inspected[book] = _inspect_archive(book, row.page_count)
+        reason, count = inspected[book]
+        if reason is None and not 0 <= row.page - (settings.page_base or 0) < count:
+            reason = "page-outside-archive"
+        if reason is None:
+            kept.append(sample)
+        else:
+            dropped[reason] += 1
+            problems[book.name] = reason
+    return kept, dropped, problems
+
+
+def _inspect_archive(book: Path, expected: int | None) -> tuple[str | None, int]:
+    """The reason a book cannot be used (None when it can) and its image count."""
+    if not book.is_file():
+        return "cbz-missing", 0
+    try:
+        with zipfile.ZipFile(book) as archive:
+            count = len(cbz_pages(archive))
+    except (zipfile.BadZipFile, OSError):
+        return "cbz-unreadable", 0
+    if expected is not None and expected != count:
+        return "page-count-mismatch", count
+    return None, count
+
+
 class ExportError(Exception):
     """A problem that makes the dataset untrustworthy: stop instead of skipping it."""
 
@@ -463,9 +512,24 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         samples, dropped = build_samples(fetch_rows(url, settings.service_version), settings)
+        total = sum(1 for s in samples if s.row)
+        samples, archive_dropped, problems = screen_archives(samples, settings)
+        dropped += archive_dropped
+        lost = sum(archive_dropped.values())
+        if total and lost / total > settings.max_archive_drop_share:
+            msg = (
+                f"{lost} of {total} pages ({lost / total:.0%}) are in books that do not match the "
+                f"database ({dict(archive_dropped)}); check PANELS_EXPORT_PAGE_BASE and "
+                "PANELS_EXPORT_BOOKS_ROOT before raising PANELS_EXPORT_MAX_ARCHIVE_DROP_SHARE"
+            )
+            raise ExportError(msg)
         if settings.fixtures_dir is not None:
             samples += fixture_samples(settings.fixtures_dir)
         print(summary(samples, dropped))
+        for name, reason in sorted(problems.items())[:10]:
+            print(f"  skipped book: {name} ({reason})")
+        if len(problems) > 10:
+            print(f"  ... and {len(problems) - 10} more books")
         if not args.dry_run:
             write_dataset(samples, settings, force=args.force)
             print(f"\nWrote {settings.output_dir} (data.yaml, manifest.csv)")
