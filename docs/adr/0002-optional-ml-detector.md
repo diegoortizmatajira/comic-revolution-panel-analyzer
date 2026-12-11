@@ -112,6 +112,27 @@ mAP50-95 of 0.985 is on an unnamed validation split). It ships only `best.pt`; e
 - As the `hybrid` partner it stays below Inkwell, and it is 19 times the size and about twice as
   slow on the evaluation run (34 s against 15 s).
 
+### Not tried: DeepPanel (segmentation)
+
+[DeepPanel](https://github.com/pedrovgs/DeepPanel) (Apache-2.0 code) is a TensorFlow U-Net that
+predicts a per-pixel mask with three classes: background, panel border and panel content. It was
+looked at and not run. Its repository has training code only, no pretrained weights, and the licence
+of its private 550-page training set and of any model built from it is not stated. Its output is a
+mask, not boxes, so it would need a new decoder (components of the panel class, cut along the
+border class) and a conversion to ONNX.
+
+Revisit it when one of these holds:
+
+- **A weights file turns up** with a licence that allows use here, for example the mobile model in
+  DeepPanelAndroid or DeepPaneliOS. Check the licence first, then score it with the harness.
+- **We train our own mask model.** The border class is the interesting part: it could split the
+  touching panels that `projection` under-splits. Training needs more labelled pages than the 23 real
+  ones, a held-out split or cross-validation (the corpus is also the evaluation set), and a decision
+  on using the client pages in `samples/`, which `docs/evaluation.md` says training does not cover.
+  Only the public-domain fixtures are cleared today.
+
+Do not expect a model trained on the current corpus alone to beat `hybrid` (f1@50 0.97).
+
 ### Hybrid policy
 
 `projection` is distrusted, and the model asked, when its result has **fewer than 3 panels** or a
