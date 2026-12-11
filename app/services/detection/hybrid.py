@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from app.core.profiling import stage
 from app.domain.models import Detection
 
 if TYPE_CHECKING:
@@ -143,14 +144,17 @@ class HybridPanelDetector:
         )
 
     def detect(self, page: NDArray[np.uint8]) -> Detection:
-        first = self._primary.detect(page)
-        second = self._fallback.detect(page)
-        chosen = self._choose(first, second)
-        if chosen is second:
-            extra = self._policy.uncovered_panels(first, second, page.shape)
-            if extra:
-                return Detection((*second.panels, *extra), second.method)
-        return chosen
+        with stage(self._primary.name):
+            first = self._primary.detect(page)
+        with stage(self._fallback.name):
+            second = self._fallback.detect(page)
+        with stage("choose"):
+            chosen = self._choose(first, second)
+            if chosen is second:
+                extra = self._policy.uncovered_panels(first, second, page.shape)
+                if extra:
+                    return Detection((*second.panels, *extra), second.method)
+            return chosen
 
     def _choose(self, first: Detection, second: Detection) -> Detection:
         if self._policy.prefers_model(first, second):

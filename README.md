@@ -282,6 +282,20 @@ looks wrong (fewer than 3 panels, or a very thin panel), and also when the two a
 disagree and projection looks plausible, projection's answer stands. The `version` field includes
 the model's hash, so results from different weights are never mixed.
 
+### Profiling (optional)
+
+To find which part of a request is slow, set `PANELS_PROFILING=true`. Each analyze request then
+logs an `analysis_profile` event and answers with a `Server-Timing` header, both listing the time
+in milliseconds of every stage: `fetch` / `read_upload`, `queue` (waiting for a free slot, see
+`PANELS_MAX_CONCURRENT_ANALYSES`), `decode`, `detect`, `refine`, `order` and `serialize`. Stages
+inside another are named by path, so a `hybrid` + ML request shows `detect.projection`,
+`detect.ml.load` (weights, first request only), `detect.ml.inference` and so on. A parent's time
+includes its children's. It is off by default: the header tells clients how the server spends its time.
+
+```sh
+curl -si -H "X-API-Key: $KEY" -F file=@page.jpg localhost:8000/v1/panels/analyze/upload | grep -i server-timing
+```
+
 Errors share one shape: `{"code", "message", "details", "request_id"}` with statuses
 400, 401, 413, 415, 422, 429 (with `Retry-After`), 502 and 504.
 

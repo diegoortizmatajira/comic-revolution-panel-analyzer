@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from app.core.profiling import stage
 from app.domain.models import BoundingBox, DetectedPanel
 from app.services.detection.content import contrast_mask
 
@@ -142,5 +143,6 @@ class ChainedRefiner:
     ) -> tuple[DetectedPanel, ...]:
         result = tuple(panels)
         for refiner in self._refiners:
-            result = refiner.refine(page, result)
+            with stage(refiner.name):
+                result = refiner.refine(page, result)
         return result

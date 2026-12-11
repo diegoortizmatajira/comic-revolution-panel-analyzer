@@ -166,3 +166,25 @@ def test_upload_rejects_an_out_of_range_form_field(client: TestClient, page_2x2:
         headers=HEADERS,
     )
     assert response.status_code == 422
+
+
+def test_profiling_is_off_by_default(client: TestClient, page_2x2: bytes) -> None:
+    payload = {"image": {"base64": base64.b64encode(page_2x2).decode()}}
+    response = client.post("/v1/panels/analyze", json=payload, headers=HEADERS)
+    assert "server-timing" not in response.headers
+
+
+def test_profiling_reports_the_stage_times(page_2x2: bytes) -> None:
+    with make_client(profiling=True) as c:
+        payload = {"image": {"base64": base64.b64encode(page_2x2).decode()}}
+        response = c.post("/v1/panels/analyze", json=payload, headers=HEADERS)
+        upload = c.post(
+            "/v1/panels/analyze/upload",
+            files={"file": ("page.png", page_2x2, "image/png")},
+            headers=HEADERS,
+        )
+    for r in (response, upload):
+        assert r.status_code == 200
+        names = [part.split(";")[0] for part in r.headers["server-timing"].split(", ")]
+        assert {"queue", "decode", "detect", "order", "serialize", "total"} <= set(names)
+        assert "detect.content_mask" in names

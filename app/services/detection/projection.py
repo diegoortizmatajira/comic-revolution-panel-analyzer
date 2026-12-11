@@ -25,6 +25,7 @@ import cv2
 import numpy as np
 
 from app.core.deadline import check_deadline
+from app.core.profiling import stage
 from app.domain.models import BoundingBox, DetectedPanel, Detection
 from app.services.detection.content import (
     content_mask,
@@ -283,20 +284,25 @@ class ProjectionPanelDetector:
         self._banner_area_ratio = banner_area_ratio
 
     def detect(self, page: NDArray[np.uint8]) -> Detection:
-        frames = _Frames(FrameLines.find(page), page=page)
-        mask = self._content_mask(page)
-        panels = self._detect_with(mask, frames, loose=False)
+        with stage("frame_lines"):
+            frames = _Frames(FrameLines.find(page), page=page)
+        with stage("content_mask"):
+            mask = self._content_mask(page)
+        with stage("cuts"):
+            panels = self._detect_with(mask, frames, loose=False)
         if layout := self._inset_layout(panels, mask, frames):
             panels = layout
         elif len(panels) <= 1:
             # Nothing was cut. On stained or unevenly toned paper the single page colour matches
             # only part of the page, so try the paper colour measured around each pixel.
-            local = local_content_mask(page, self._tolerance, self._border_fraction)
-            retry = self._detect_with(local, _Frames(frames.lines, page=page), loose=True)
+            with stage("retry"):
+                local = local_content_mask(page, self._tolerance, self._border_fraction)
+                retry = self._detect_with(local, _Frames(frames.lines, page=page), loose=True)
             if len(retry) > len(panels):
                 panels = retry
-        if estimate_background(page, self._border_fraction).mean() < _DARK_PAPER:
-            panels = self._absorb_unclaimed(panels, mask, frames.lines)
+        with stage("absorb"):
+            if estimate_background(page, self._border_fraction).mean() < _DARK_PAPER:
+                panels = self._absorb_unclaimed(panels, mask, frames.lines)
         return Detection(panels=tuple(panels), method=self.name)
 
     @staticmethod

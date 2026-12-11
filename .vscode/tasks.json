@@ -11,9 +11,10 @@
           "PANELS_ENABLE_DEMO_PAGE": "true",
           "PANELS_LOG_JSON": "false",
           "PANELS_DETECTOR": "hybrid",
-          "PANELS_ML_MODEL": "models/best.onnx",
+          "PANELS_ML_MODEL": "models/panels-full.onnx",
           "PANELS_REFINE_EDGES": "true",
-          "PANELS_CLAIM_CAPTIONS": "true"
+          "PANELS_CLAIM_CAPTIONS": "true",
+          "PANELS_PROFILING": "true"
         }
       },
       "isBackground": true,
@@ -26,7 +27,7 @@
         }
       },
       "presentation": { "panel": "dedicated", "reveal": "always" },
-      "detail": "Like the LAN task, but the detector is hybrid: projection first, the ONNX model in models/best.onnx when projection looks unreliable. Edge snapping and caption claiming are on, so boxes include the lettering above each frame. The raw JSON in the demo page shows which one answered (\"method\")."
+      "detail": "Like the LAN task, but the detector is hybrid: projection first, the ONNX model in models/panels-full.onnx when projection looks unreliable. Edge snapping and caption claiming are on, so boxes include the lettering above each frame. The raw JSON in the demo page shows which one answered (\"method\"). Profiling is on: every analyze request logs an analysis_profile line with the milliseconds of each stage and answers with a Server-Timing header."
     },
     {
       "label": "Test",

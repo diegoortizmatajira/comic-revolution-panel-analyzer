@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from app.core.profiling import stage
 from app.domain.models import AnalysisResult, BoundingBox, NormalizedBox, OrderedPanel
 
 if TYPE_CHECKING:
@@ -30,11 +31,14 @@ class PanelAnalyzer:
         self._variant = variant
 
     def analyze(self, image: DecodedImage, direction: ReadingDirection) -> AnalysisResult:
-        detection = self._detector.detect(image.pixels)
+        with stage("detect"):
+            detection = self._detector.detect(image.pixels)
         found = detection.panels
         if self._refiner is not None:
-            found = self._refiner.refine(image.pixels, found)
-        ordering = self._ordering.order(found, direction)
+            with stage("refine"):
+                found = self._refiner.refine(image.pixels, found)
+        with stage("order"):
+            ordering = self._ordering.order(found, direction)
 
         panels = tuple(
             OrderedPanel(

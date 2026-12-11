@@ -17,6 +17,8 @@ from typing import TYPE_CHECKING
 import cv2
 import numpy as np
 
+from app.core.profiling import stage
+
 if TYPE_CHECKING:
     from numpy.typing import NDArray
 
@@ -41,17 +43,21 @@ class FrameLines:
         min_length: float = 0.12,
         max_tilt: float = 3.0,
     ) -> FrameLines:
-        gray = cv2.cvtColor(page, cv2.COLOR_RGB2GRAY)
+        with stage("gray"):
+            gray = cv2.cvtColor(page, cv2.COLOR_RGB2GRAY)
         height, width = gray.shape
-        found = cv2.HoughLinesP(
-            cv2.Canny(gray, 60, 150),
-            1,
-            np.pi / 720,
-            120,
-            None,
-            int(min(width, height) * min_length),
-            12,
-        )
+        with stage("canny"):
+            edges = cv2.Canny(gray, 60, 150)
+        with stage("hough"):
+            found = cv2.HoughLinesP(
+                edges,
+                1,
+                np.pi / 720,
+                120,
+                None,
+                int(min(width, height) * min_length),
+                12,
+            )
         horizontal: list[tuple[int, int, int]] = []
         vertical: list[tuple[int, int, int]] = []
         if found is not None:
@@ -64,12 +70,13 @@ class FrameLines:
                 elif 90 - angle <= max_tilt:
                     vertical.append(((x0 + x1) // 2, min(y0, y1), max(y0, y1)))
         gap = 0.1
-        return cls(
-            _merge(horizontal, gap * width, 0.008 * height),
-            _merge(vertical, gap * height, 0.008 * width),
-            height,
-            width,
-        )
+        with stage("merge"):
+            return cls(
+                _merge(horizontal, gap * width, 0.008 * height),
+                _merge(vertical, gap * height, 0.008 * width),
+                height,
+                width,
+            )
 
     def cut_rows(self, region: _Region, min_cover: float = 0.3, margin: float = 0.1) -> list[int]:
         """Rows of lines that cover much of the region's width, longest first."""

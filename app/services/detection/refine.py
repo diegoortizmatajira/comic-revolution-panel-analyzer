@@ -28,6 +28,7 @@ from typing import TYPE_CHECKING
 import cv2
 import numpy as np
 
+from app.core.profiling import stage
 from app.domain.models import BoundingBox, DetectedPanel
 from app.services.detection.content import contrast_mask
 from app.services.detection.frames import FrameLines
@@ -64,19 +65,23 @@ class EdgeSnapRefiner:
     ) -> tuple[DetectedPanel, ...]:
         if not panels:
             return ()
-        mask = contrast_mask(page, self.window, self.contrast)
+        with stage("contrast_mask"):
+            mask = contrast_mask(page, self.window, self.contrast)
         rects = [(p.bbox.x, p.bbox.y, p.bbox.right, p.bbox.bottom) for p in panels]
-        slants = self._slanted_lines(page)
-        rects = [self._follow_slants(rect, slants, mask.shape) for rect in rects]
-        for _ in range(self.passes):
-            changed = False
-            for index in range(len(rects)):
-                grown = self._grow(mask, rects, index)
-                changed |= grown != rects[index]
-                rects[index] = grown
-            if not changed:
-                break
-        rects = normalize_unframed(rects, FrameLines.find(page))
+        with stage("slanted_lines"):
+            slants = self._slanted_lines(page)
+            rects = [self._follow_slants(rect, slants, mask.shape) for rect in rects]
+        with stage("grow"):
+            for _ in range(self.passes):
+                changed = False
+                for index in range(len(rects)):
+                    grown = self._grow(mask, rects, index)
+                    changed |= grown != rects[index]
+                    rects[index] = grown
+                if not changed:
+                    break
+        with stage("normalize_unframed"):
+            rects = normalize_unframed(rects, FrameLines.find(page))
         return tuple(
             replace(p, bbox=BoundingBox(x=x0, y=y0, width=x1 - x0, height=y1 - y0))
             for p, (x0, y0, x1, y1) in zip(panels, rects, strict=True)

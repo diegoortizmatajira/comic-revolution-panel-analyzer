@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 import numpy as np
 
+from app.core.profiling import stage
 from app.domain.models import BoundingBox, DetectedPanel, Detection
 
 if TYPE_CHECKING:
@@ -184,32 +185,39 @@ class OnnxPanelDetector:
     def detect(self, page: NDArray[np.uint8]) -> Detection:
         if self._format == "dfine":
             return self._detect_dfine(page)
-        blob, fit = letterbox(page, self._size)
-        session = self._load()
+        with stage("preprocess"):
+            blob, fit = letterbox(page, self._size)
+        session = self._get_session()
         input_name = session.get_inputs()[0].name
-        raw = np.asarray(session.run(None, {input_name: blob})[0])
-        boxes, scores = self._decode(raw)
+        with stage("inference"):
+            raw = np.asarray(session.run(None, {input_name: blob})[0])
         panels: list[DetectedPanel] = []
-        for (x1, y1, x2, y2), score in zip(boxes, scores, strict=True):
-            box = fit.to_box(float(x1), float(y1), float(x2), float(y2))
-            if box is not None:
-                panels.append(DetectedPanel(bbox=box, confidence=float(np.clip(score, 0.0, 1.0))))
+        with stage("postprocess"):
+            boxes, scores = self._decode(raw)
+            for (x1, y1, x2, y2), score in zip(boxes, scores, strict=True):
+                box = fit.to_box(float(x1), float(y1), float(x2), float(y2))
+                if box is not None:
+                    panels.append(
+                        DetectedPanel(bbox=box, confidence=float(np.clip(score, 0.0, 1.0)))
+                    )
         return Detection(panels=tuple(panels), method=self.name)
 
     def _detect_dfine(self, page: NDArray[np.uint8]) -> Detection:
         height, width = page.shape[:2]
-        session = self._load()
+        session = self._get_session()
         inputs = session.get_inputs()
         if len(inputs) < 2:
             msg = "A dfine ML model needs two inputs: images and orig_target_sizes"
             raise ModelError(msg)
-        feed = {
-            inputs[0].name: stretch(page, self._size),
-            inputs[1].name: np.array([[width, height]], dtype=np.int64),
-        }
-        labels, boxes, scores = (
-            np.asarray(out) for out in session.run(["labels", "boxes", "scores"], feed)
-        )
+        with stage("preprocess"):
+            feed = {
+                inputs[0].name: stretch(page, self._size),
+                inputs[1].name: np.array([[width, height]], dtype=np.int64),
+            }
+        with stage("inference"):
+            labels, boxes, scores = (
+                np.asarray(out) for out in session.run(["labels", "boxes", "scores"], feed)
+            )
         if boxes.ndim != 3 or boxes.shape[2] != 4:
             msg = f"Unexpected dfine ML model boxes shape {boxes.shape}"
             raise ModelError(msg)
@@ -232,8 +240,10 @@ class OnnxPanelDetector:
         clone._nms_iou = nms_iou
         return clone
 
-    def _load(self) -> InferenceSession:
-        return self._holder.get(lambda: self._factory(self._path))
+    def _get_session(self) -> InferenceSession:
+        # Its own stage: only the first call loads the weights, which is what makes it slow.
+        with stage("load"):
+            return self._holder.get(lambda: self._factory(self._path))
 
     def _decode(self, raw: NDArray[Any]) -> tuple[NDArray[np.float32], NDArray[np.float32]]:
         out = raw[0] if raw.ndim == 3 else raw

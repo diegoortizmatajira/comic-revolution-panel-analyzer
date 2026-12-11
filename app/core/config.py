@@ -66,6 +66,11 @@ class Settings(BaseSettings):
     ml_output_format: Literal["yolov8", "end2end", "dfine"] = "yolov8"
     ml_panel_class: int = Field(default=0, ge=0)
 
+    # Time each processing stage of an analysis (fetch, decode, detect, ...): logged as
+    # `analysis_profile` and sent back in the `Server-Timing` header. For finding what is slow;
+    # leave it off in production, the header tells clients how the server spends its time.
+    profiling: bool = False
+
     log_level: str = "INFO"
     log_json: bool = True
 
