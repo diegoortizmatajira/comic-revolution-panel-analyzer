@@ -78,6 +78,12 @@ class ExportSettings(BaseSettings):
     def _empty_means_unset(cls, value: object) -> object:
         return None if isinstance(value, str) and not value.strip() else value
 
+    @field_validator("page_base", mode="before")
+    @classmethod
+    def _page_base_from_text(cls, value: object) -> object:
+        """Environment values are strings, and a Literal[0, 1] does not accept "0"."""
+        return int(value) if isinstance(value, str) and value.strip().isdigit() else value
+
 
 class Box(BaseModel):
     model_config = ConfigDict(frozen=True)
@@ -139,15 +145,24 @@ def parse_panels(panels_json: str) -> list[Box]:
     return boxes
 
 
-def max_overlap(boxes: Sequence[Box]) -> float:
-    """Largest share of the smaller panel's area that another panel covers."""
+CONTAINED = 0.9  # a panel with this share of its area inside another is an inset, not a clash
+
+
+def partial_overlap(boxes: Sequence[Box]) -> float:
+    """Largest share of the smaller panel's area that another panel covers, insets excluded.
+
+    A panel lying (almost) entirely inside another is a legitimate inset and is ignored. What is
+    left, two panels crossing each other's edges, is what a bad pseudo-label looks like.
+    """
     worst = 0.0
     for i, a in enumerate(boxes):
         for b in boxes[i + 1 :]:
             w = min(a.x + a.width, b.x + b.width) - max(a.x, b.x)
             h = min(a.y + a.height, b.y + b.height) - max(a.y, b.y)
             if w > 0 and h > 0:
-                worst = max(worst, w * h / min(a.width * a.height, b.width * b.height))
+                share = w * h / min(a.width * a.height, b.width * b.height)
+                if share < CONTAINED:
+                    worst = max(worst, share)
     return worst
 
 
@@ -205,8 +220,8 @@ def reject_reason(row: PageRow, settings: ExportSettings, boxes: Sequence[Box]) 
         return "whole-page-fallback"
     if len(boxes) < settings.min_panels:
         return "too-few-panels"
-    if max_overlap(boxes) > settings.max_overlap:
-        return "overlapping-panels"
+    if partial_overlap(boxes) > settings.max_overlap:
+        return "partially-overlapping-panels"
     return None
 
 

@@ -12,9 +12,9 @@ from app.evaluation.export_dataset import (
     build_samples,
     cbz_pages,
     fixture_samples,
-    max_overlap,
     natural_key,
     parse_panels,
+    partial_overlap,
     split_groups,
     to_yolo_line,
     write_dataset,
@@ -94,10 +94,17 @@ def test_parse_and_yolo_conversion() -> None:
     )
 
 
+def test_insets_are_not_overlaps() -> None:
+    inset = parse_panels(panels((0, 0, 1, 0.5), (0.1, 0.1, 0.3, 0.2)))  # fully inside the first
+    assert partial_overlap(inset) == 0
+    nearly = parse_panels(panels((0, 0, 1, 0.5), (0.1, 0.46, 0.3, 0.2)))  # edge crossing, 20% in
+    assert partial_overlap(nearly) == pytest.approx(0.2)
+
+
 def test_overlap_measures_share_of_the_smaller_panel() -> None:
-    assert max_overlap(parse_panels(TWO)) == 0
+    assert partial_overlap(parse_panels(TWO)) == 0
     stacked = parse_panels(panels((0, 0, 1, 0.5), (0, 0.4, 1, 0.5)))
-    assert max_overlap(stacked) == pytest.approx(0.2)
+    assert partial_overlap(stacked) == pytest.approx(0.2)
 
 
 def test_natural_page_order_and_junk_is_ignored(tmp_path: Path) -> None:
@@ -132,7 +139,7 @@ def test_rows_are_filtered(tmp_path: Path) -> None:
         "whole-page-fallback": 1,
         "file-missing": 1,
         "too-few-panels": 1,
-        "overlapping-panels": 1,
+        "partially-overlapping-panels": 1,
         "unreadable-panels-json": 1,
         "shares-volume-with-test": 0,
     }
@@ -252,3 +259,13 @@ def test_test_pages_also_get_harness_labels(tmp_path: Path) -> None:
     write_dataset(samples, s, force=False)
     [page] = discover([s.output_dir / "images" / "test"])
     assert len(page.panels) == 2
+
+
+def test_page_base_is_read_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PANELS_EXPORT_PAGE_BASE", "1")
+    assert ExportSettings(_env_file=None).page_base == 1
+    monkeypatch.setenv("PANELS_EXPORT_PAGE_BASE", "")
+    assert ExportSettings(_env_file=None).page_base is None
+    monkeypatch.setenv("PANELS_EXPORT_PAGE_BASE", "2")
+    with pytest.raises(ValueError, match="page_base"):
+        ExportSettings(_env_file=None)
