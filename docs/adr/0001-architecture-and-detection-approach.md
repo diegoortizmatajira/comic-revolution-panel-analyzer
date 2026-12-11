@@ -107,6 +107,17 @@
   only 60 to 70% of the gutters, which would break more pages than it fixes. A blurred copy of a page keeps its frame geometry but
   not its ink statistics, so the blurred fixtures do not cover the dark-page cases; the synthetic
   tests in `tests/unit/test_projection_detector.py` do.
+  **Over-split regrouping (not built).** [Kumiko](https://github.com/njean42/kumiko) (AGPL-3.0-or-later,
+  so its code cannot be copied into this MIT repository) merges adjacent panels back together when
+  no long line segment lies inside their union. Before writing it, the `projection` output on the 32
+  verified file pages was checked for pages where the union of two detected boxes matches a missed
+  truth panel (IoU 0.7, and 0.5 as a looser test): none. `projection` misses panels (precision 0.97,
+  recall 0.89), and 7 pages are under-split, so a merge rule has nothing to fix on this corpus and
+  could only rejoin panels that are really separate. Revisit it if a corpus shows over-splitting. The
+  other Kumiko ideas are covered already: Hough frame lines validate cuts (`frames.py`), the seam
+  search splits merged shapes, and caption and inset handling joins fragments. Its gutter-tiling
+  expansion would lower IoU against frame-tight labels, so it would be an output option, not a
+  detection change.
 - **Reading order:** recursive XY-cut honouring `ltr`/`rtl`. `sequence_confidence`
   measures layout ambiguity only (share of panels that could not be cut cleanly);
   per-panel `confidence` measures detection quality.
