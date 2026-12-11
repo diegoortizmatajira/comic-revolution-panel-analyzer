@@ -125,7 +125,7 @@ def main(argv: list[str] | None = None) -> int:
     model = train(settings, name)
     print(
         f"\nModel written to {model}. Compare it with the current detector:\n"
-        f"  uv run --group ml python -m app.evaluation --corpus samples/dataset/images/test "
+        f"  uv run --extra ml python -m app.evaluation --corpus samples/dataset/images/test "
         f"--ml-model {model} --detector ml"
     )
     return 0

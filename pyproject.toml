@@ -56,8 +56,15 @@ plugins = ["pydantic.mypy"]
 files = ["app", "tests"]
 
 [[tool.mypy.overrides]]
-module = ["cv2.*", "onnxruntime.*", "psycopg.*", "ultralytics.*"]
+module = ["cv2.*", "onnxruntime.*", "psycopg.*"]
 ignore_missing_imports = true
+
+# Optional `train` group. Skipped, not just tolerated when absent: when it is installed its
+# package does not re-export YOLO in a way strict mode accepts, and its own types are not ours to fix.
+[[tool.mypy.overrides]]
+module = ["ultralytics.*"]
+ignore_missing_imports = true
+follow_imports = "skip"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -68,7 +68,7 @@ Folders (all git-ignored):
    test images, so the harness reads that folder directly:
 
    ```
-   uv run --group ml python -m app.evaluation --corpus samples/dataset/images/test \
+   uv run --extra ml python -m app.evaluation --corpus samples/dataset/images/test \
      --ml-model models/<run>.onnx --detector ml --detector hybrid
    ```
 
