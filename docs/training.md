@@ -43,3 +43,33 @@ samples/dataset/
 3. Look at a few images beside their labels before training.
 
 The database connection is read-only.
+
+## Training
+
+Folders (all git-ignored):
+
+| What | Where |
+|---|---|
+| Exported dataset | `samples/dataset/` |
+| Training runs: logs, curves, checkpoints | `samples/training/<run>/` |
+| Pretrained starting weights | `models/pretrained/yolov8n.pt` (you put it there) |
+| Finished model | `models/<run>.onnx` |
+
+1. Get the starting weights once: `uv run --group train python -c "from ultralytics import YOLO; YOLO('yolov8n.pt')"`
+   downloads `yolov8n.pt` into the current folder; move it to `models/pretrained/`.
+2. `uv run --group train python -m app.evaluation.train_detector --dry-run` checks the inputs and
+   prints the settings. Without `--dry-run` it trains, exports the best checkpoint to ONNX
+   (`imgsz` square, static shape, the layout `PANELS_ML_OUTPUT_FORMAT=yolov8` reads) and copies it
+   to `PANELS_TRAIN_OUTPUT_DIR`. Defaults fit an 8 GB GPU: `PANELS_TRAIN_BATCH=32`, 640 px.
+3. Score it against the held-out pages. The export also writes `.labels.json` files next to the
+   test images, so the harness reads that folder directly:
+
+   ```
+   uv run --group ml python -m app.evaluation --corpus samples/dataset/images/test \
+     --ml-model models/<run>.onnx --detector ml --detector hybrid
+   ```
+
+   Run the same command with the Inkwell model to compare. Treat differences of a few points as
+   noise: the test set is small.
+
+Only the `train` and `export` groups need PyTorch and psycopg; the service never imports them.

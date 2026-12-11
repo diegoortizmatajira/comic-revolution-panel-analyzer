@@ -23,6 +23,8 @@ ml = ["onnxruntime>=1.20"]
 [dependency-groups]
 # Dataset export from the reader database (docs/training.md); not needed to run the service.
 export = ["psycopg[binary]>=3.2"]
+# Fine-tuning a detector (docs/training.md). Pulls in PyTorch, so it is a separate group.
+train = ["ultralytics>=8.3", "onnx>=1.17", "onnxslim>=0.1"]
 dev = [
     "pytest>=8.3",
     "pytest-asyncio>=0.24",
@@ -54,7 +56,7 @@ plugins = ["pydantic.mypy"]
 files = ["app", "tests"]
 
 [[tool.mypy.overrides]]
-module = ["cv2.*", "onnxruntime.*", "psycopg.*"]
+module = ["cv2.*", "onnxruntime.*", "psycopg.*", "ultralytics.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

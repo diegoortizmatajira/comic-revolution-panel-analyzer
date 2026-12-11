@@ -151,11 +151,29 @@ def max_overlap(boxes: Sequence[Box]) -> float:
     return worst
 
 
-def to_yolo_line(box: Box) -> str:
-    """``class x_center y_center width height``, normalized and clamped to the page."""
+def clamped(box: Box) -> Box:
     x0, y0 = max(0.0, box.x), max(0.0, box.y)
     x1, y1 = min(1.0, box.x + box.width), min(1.0, box.y + box.height)
-    return f"0 {(x0 + x1) / 2:.6f} {(y0 + y1) / 2:.6f} {x1 - x0:.6f} {y1 - y0:.6f}"
+    return Box(x=x0, y=y0, width=x1 - x0, height=y1 - y0)
+
+
+def to_yolo_line(box: Box) -> str:
+    """``class x_center y_center width height``, normalized and clamped to the page."""
+    c = clamped(box)
+    return f"0 {c.x + c.width / 2:.6f} {c.y + c.height / 2:.6f} {c.width:.6f} {c.height:.6f}"
+
+
+def harness_labels(boxes: Sequence[Box]) -> str:
+    """The evaluation harness's ``.labels.json`` (see labels.py), for the test pages."""
+    document = {
+        "version": 1,
+        "reading_direction": "ltr",
+        "verified": True,
+        "tags": ["exported"],
+        "notes": "",
+        "panels": [clamped(b).model_dump() for b in boxes],
+    }
+    return json.dumps(document, indent=2) + "\n"
 
 
 def natural_key(name: str) -> list[object]:
@@ -329,6 +347,10 @@ def write_dataset(samples: Sequence[Sample], settings: ExportSettings, *, force:
             (out / "images" / s.split / f"{s.sample_id}{suffix}").write_bytes(data)
             lines = "\n".join(to_yolo_line(b) for b in s.boxes)
             (out / "labels" / s.split / f"{s.sample_id}.txt").write_text(lines + "\n")
+            if s.split == "test":  # lets `python -m app.evaluation --corpus` score this folder
+                (out / "images" / "test" / f"{s.sample_id}.labels.json").write_text(
+                    harness_labels(s.boxes)
+                )
             manifest.append(
                 {
                     "id": s.sample_id,

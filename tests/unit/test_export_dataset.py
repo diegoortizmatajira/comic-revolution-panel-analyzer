@@ -19,6 +19,7 @@ from app.evaluation.export_dataset import (
     to_yolo_line,
     write_dataset,
 )
+from app.evaluation.labels import discover
 
 from tests.conftest import make_page
 
@@ -178,7 +179,7 @@ def test_writes_dataset_with_the_right_page(tmp_path: Path) -> None:
     )
     write_dataset(samples, s, force=False)
     out = s.output_dir
-    test_image = next((out / "images" / "test").iterdir())
+    test_image = next((out / "images" / "test").glob("*.png"))
     assert test_image.name == "t-p0000.png"
     assert test_image.read_bytes().startswith(b"\x89PNG")
     label = (out / "labels" / "test" / "t-p0000.txt").read_text().splitlines()
@@ -242,3 +243,12 @@ def test_fixtures_go_to_test_when_verified(tmp_path: Path) -> None:
     write_dataset([only], s, force=False)
     assert (s.output_dir / "images" / "test" / "fixture-good.png").is_file()
     assert fixture_samples(tmp_path / "nowhere") == []
+
+
+def test_test_pages_also_get_harness_labels(tmp_path: Path) -> None:
+    make_cbz(tmp_path / "t.cbz", 3)
+    s = settings(tmp_path)
+    samples, _ = build_samples([row("t", 0, source=1, year="1960")], s)
+    write_dataset(samples, s, force=False)
+    [page] = discover([s.output_dir / "images" / "test"])
+    assert len(page.panels) == 2
