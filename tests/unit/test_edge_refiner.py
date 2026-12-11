@@ -154,7 +154,7 @@ def test_the_analyzer_applies_the_refiner_and_reports_it_in_the_version() -> Non
     assert plain.panels[0].bbox.bottom == 430
     assert refined.panels[0].bbox.bottom == 460
     assert plain.version == "fake@7+xycut@6"
-    assert refined.version == "fake@7+edge-snap@5+xycut@6"
+    assert refined.version == "fake@7+edge-snap@6+xycut@6"
 
 
 def slanted_top_page() -> NDArray[np.uint8]:
@@ -178,6 +178,34 @@ def test_follows_a_slanted_top_frame_to_its_highest_corner() -> None:
     _, top, _, bottom = bounds(refined)
     assert abs(top - 380) <= 8
     assert abs(bottom - 740) <= 8
+
+
+def doubled_slanted_page() -> NDArray[np.uint8]:
+    page = cv2.resize(slanted_top_page(), None, fx=2, fy=2, interpolation=cv2.INTER_LINEAR)
+    return np.asarray(page, dtype=np.uint8)
+
+
+def test_follows_a_slanted_frame_on_a_page_wider_than_the_search_width() -> None:
+    # Twice the page: the search runs on a copy scaled down to slant_search_width (640), and the
+    # lines it finds must come back in the page's own pixels.
+    big = doubled_slanted_page()
+    assert big.shape[1] > EdgeSnapRefiner().slant_search_width
+    refined = EdgeSnapRefiner().refine(big, [panel(120, 820, 960, 660)])
+    _, top, _, bottom = bounds(refined)
+    assert abs(top - 760) <= 16
+    assert abs(bottom - 1480) <= 16
+
+
+def test_a_search_width_of_zero_searches_the_full_size_page() -> None:
+    big = doubled_slanted_page()
+    lines = EdgeSnapRefiner(slant_search_width=0)._slanted_lines(big)
+    ends = [{(x0, y0), (x1, y1)} for x0, y0, x1, y1, flat in lines if flat]
+    # The frame runs from (120, 1000) to (1080, 760) in this page.
+    assert any(
+        any(abs(x - 120) < 40 and abs(y - 1000) < 40 for x, y in e)
+        and any(abs(x - 1080) < 40 and abs(y - 760) < 40 for x, y in e)
+        for e in ends
+    )
 
 
 def test_a_straight_top_edge_is_not_moved_by_the_slant_rule() -> None:

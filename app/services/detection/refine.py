@@ -46,7 +46,7 @@ _EDGES = ("top", "bottom", "left", "right")
 @dataclass(frozen=True, slots=True)
 class EdgeSnapRefiner:
     name: str = "edge-snap"
-    version: str = "5"  # bump when a change could alter the output
+    version: str = "6"  # bump when a change could alter the output
     max_expand_ratio: float = 0.15  # farthest an edge may move, as a fraction of the page side
     gap: int = 3  # ink-free lines that count as a gutter
     ink_ratio: float = 0.003  # fraction of a line that must be ink to count as content
@@ -59,6 +59,10 @@ class EdgeSnapRefiner:
     slant_min_cover: float = 0.5  # share of the box side the line must span
     slant_min_length: float = 0.15  # shortest slanted line to follow, as a fraction of page width
     slant_angles: tuple[float, float] = (3.0, 20.0)  # degrees off the axis; flatter is straight
+    # Slanted lines are searched for on the page scaled down to this width (0: full size). The
+    # Hough search is the costliest step of an analysis and grows with the pixel count, while a
+    # frame line long enough to follow is just as visible on a small page.
+    slant_search_width: int = 640
 
     def refine(
         self, page: NDArray[np.uint8], panels: Sequence[DetectedPanel]
@@ -90,22 +94,27 @@ class EdgeSnapRefiner:
     def _slanted_lines(self, page: NDArray[np.uint8]) -> list[tuple[int, int, int, int, bool]]:
         """Long slanted straight lines as (x0, y0, x1, y1, near_horizontal)."""
         gray = cv2.cvtColor(page, cv2.COLOR_RGB2GRAY)
-        width = gray.shape[1]
+        scale = 1.0
+        if 0 < self.slant_search_width < gray.shape[1]:
+            scale = self.slant_search_width / gray.shape[1]
+            gray = cv2.resize(gray, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+        # Votes and gaps are pixel counts, so they shrink with the page; the length is a
+        # fraction of the width and already does.
         found = cv2.HoughLinesP(
             cv2.Canny(gray, 60, 150),
             1,
             np.pi / 720,
-            150,
+            max(1, round(150 * scale)),
             None,
-            int(width * self.slant_min_length),
-            15,
+            int(gray.shape[1] * self.slant_min_length),
+            max(1, round(15 * scale)),
         )
         if found is None:
             return []
         low, high = self.slant_angles
         lines: list[tuple[int, int, int, int, bool]] = []
         for row in np.asarray(found).reshape(-1, 4).tolist():
-            x0, y0, x1, y1 = (int(v) for v in row)
+            x0, y0, x1, y1 = (round(v / scale) for v in row)  # back to page pixels
             angle = abs(np.degrees(np.arctan2(y1 - y0, x1 - x0)))
             angle = min(angle, 180 - angle)  # 0 = horizontal, 90 = vertical
             if low <= angle <= high:

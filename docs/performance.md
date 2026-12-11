@@ -58,9 +58,26 @@ Hybrid detector (`panels-full.onnx`), edge snapping and caption claiming on, 16 
   it with and without sharing); mean time on the same 16 pages went from 1498 ms to 1102 ms,
   `normalize_unframed` from 313 ms to about 0.
 
+- **Slanted lines are searched on a downscaled page (#16, step 2).** Sharing one Hough pass
+  between `FrameLines.find` and `EdgeSnapRefiner._slanted_lines` is not possible: they use other
+  thresholds, minimum lengths and gaps, and OpenCV's probabilistic Hough removes pixels as it
+  extracts lines, so none of 16 real pages gave the same segments from one pass. Instead the
+  slanted search now runs on the page scaled to `slant_search_width` (640 px; 0 = full size), with
+  votes and gap scaled with it; the lines come back in page pixels. `edge-snap` is version 6.
+  - Cost: the search went from about 404 ms to 81 ms per page (16 real pages, 4.3 Mpx on
+    average); the whole request from 1102 ms to 776 ms (1498 ms before step 1).
+  - Results: the evaluation corpus (`--refine-edges --claim-captions`, hybrid, 37 pages) gives
+    the same output with and without it. On 90 pages sampled from a personal library, 11 pages
+    (12%) get a different top or bottom edge on at least one panel (largest shifts 89, 77, 41
+    px; 4 of the 11 above 30 px). The largest ones are on slanted or overlapping layouts and
+    neither answer is clearly better when viewed. The refiner can move an edge by at most 4% of
+    the page height, which bounds the difference.
+
 ## Ideas, in order of risk
 
-1. ~~Compute `FrameLines` once per analysis and reuse it in edge snapping.~~ Done, see above.
-2. Serve `_slanted_lines` from the same Hough pass, if the results stay identical.
-3. Run Hough on a downscaled page or with a coarser angle step. This can change detections: check
-   it with `python -m app.evaluation` against `docs/evaluation/baseline.json` first.
+1. ~~Compute `FrameLines` once per analysis and reuse it in edge snapping.~~ Done.
+2. ~~Serve `_slanted_lines` from the same Hough pass.~~ Not possible with identical results; done
+   with a downscaled search instead (see above).
+3. Run the projection detector's `FrameLines.find` on a downscaled page too (about 300 ms per
+   page, now the largest single cost). Same kind of trade: check it with `python -m
+   app.evaluation` against `docs/evaluation/baseline.json`, and look at the pages that change.
