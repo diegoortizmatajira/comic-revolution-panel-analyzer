@@ -446,3 +446,17 @@ def test_region_crossed_by_many_full_height_lines_has_no_seam() -> None:
     mask = _slanted_gutter_mask()
     mask[:, ::10] = True  # a line top to bottom every 10 columns: no seam can avoid them
     assert detector._cheapest_seam(mask, {}) is None
+
+
+def test_a_sky_fading_to_white_does_not_split_a_framed_panel() -> None:
+    """Pale art reads as paper: a band across a panel, with only its border in it, is no gutter."""
+    page = np.full((1000, 700, 3), 255, np.uint8)
+    for x0 in (40, 370):
+        for y0, y1 in ((40, 460), (540, 960)):
+            panel = page[y0:y1, x0 : x0 + 290]
+            panel[:] = (60, 120, 60)  # grass: far from the paper colour
+            mid = (y1 - y0) // 2
+            panel[mid - 25 : mid + 25] = 252  # the sky fades to white at the horizon
+            cv2.rectangle(page, (x0, y0), (x0 + 289, y1 - 1), (0, 0, 0), 4)
+    found = boxes(page)
+    assert len(found) == 4, found

@@ -57,6 +57,11 @@ _CAPTION_SIDES = 2  # frame sides it needs, so unframed lettering (a banner) sta
 _CAPTION_GAP = 0.04  # of the page height: how close it must rest on the panel below
 _CAPTION_OVERLAP = 0.8  # share of the narrower width the two must share
 _CAPTION_TALLER = 3.0  # the panel below is at least this many times as tall
+_ENCLOSED_PIECE = 0.05  # of the page height: pieces smaller than this are lettering, not panels
+_ENCLOSED_EDGE = 0.03  # of the region: how close to its edges the frame lines of a panel lie
+_ENCLOSED_WIDTH = 0.012  # of the region: the widest frame line; a wider solid strip is a stain
+_ENCLOSED_MIN_WIDTH = 8  # pixels: a frame line is never thinner than this limit allows
+_ENCLOSED_SHARE = 0.9  # share of a band a frame line must cover to run through it
 _MAX_FRAME_TRIES = 6  # frame lines tried per region, longest first
 
 
@@ -227,6 +232,21 @@ def _has_band(page: NDArray[np.uint8] | None, region: _Region, x: int) -> bool:
 def _is_wide(region: _Region, page_width: int) -> bool:
     """A piece wide enough to be a line of lettering or a caption, not a speck."""
     return region[3] - region[2] >= 0.05 * page_width
+
+
+def _has_thin_line(edge: NDArray[np.float64], length: int) -> bool:
+    """True if a thin run of full-coverage columns lies in ``edge``: a frame line, not a stain.
+
+    Aged paper darkens in a wide strip along the page edge; that strip is no panel border.
+    """
+    solid = edge >= _ENCLOSED_SHARE
+    if not solid.any():
+        return False
+    widest = longest = 0
+    for flag in solid:
+        longest = longest + 1 if flag else 0
+        widest = max(widest, longest)
+    return widest <= max(_ENCLOSED_MIN_WIDTH, _ENCLOSED_WIDTH * length)
 
 
 class ProjectionPanelDetector:
@@ -650,6 +670,9 @@ class ProjectionPanelDetector:
                 segments = self._segments(
                     profile, self._threshold(profile), self._min_gutter(len(profile))
                 )
+                segments = self._join_enclosed(
+                    sub, axis, segments, _ENCLOSED_PIECE * frames.lines.height
+                )
                 if len(segments) > 1:
                     for s0, s1 in segments:
                         child = (
@@ -823,6 +846,35 @@ class ProjectionPanelDetector:
             if deviation > self._seam_straightness * width:
                 return None
         return blocked_ratio, path
+
+    @staticmethod
+    def _join_enclosed(
+        sub: Mask, axis: int, segments: list[tuple[int, int]], min_piece: float
+    ) -> list[tuple[int, int]]:
+        """Put back together pieces split by a "gutter" that a frame runs straight through.
+
+        Pale art (a sky fading to white) reads as paper, so a band across a panel can look like a
+        gutter, with only the panel's own border left in it. A real gutter is empty paper right
+        up to the edges of the region; here a column of content at *both* sides runs unbroken
+        through the band. Only row gutters between big pieces are checked: lines of lettering
+        in a balloon and neighbouring panels that share a border line look the same.
+        """
+        if axis != 1 or len(segments) < _MIN_PIECES:
+            return segments
+        joined = [segments[0]]
+        for start, end in segments[1:]:
+            big = [i for i, (s0, s1) in enumerate(joined) if s1 - s0 >= min_piece]
+            if big and end - start >= min_piece:
+                above = joined[big[-1]]
+                across = sub[above[1] : start].mean(axis=0)
+                edge = max(1, round(_ENCLOSED_EDGE * len(across)))
+                if _has_thin_line(across[:edge], len(across)) and _has_thin_line(
+                    across[-edge:], len(across)
+                ):
+                    joined[big[-1] :] = [(above[0], end)]  # slivers in between join as well
+                    continue
+            joined.append((start, end))
+        return joined
 
     def _min_gutter(self, length: int) -> int:
         return max(2, round(length * self._min_gutter_ratio))
