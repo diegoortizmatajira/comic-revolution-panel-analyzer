@@ -112,6 +112,48 @@ mAP50-95 of 0.985 is on an unnamed validation split). It ships only `best.pt`; e
 - As the `hybrid` partner it stays below Inkwell, and it is 19 times the size and about twice as
   slow on the evaluation run (34 s against 15 s).
 
+### A fourth model: our own YOLOv8-nano, trained on the reader's pages (private use)
+
+Not adopted as a default, and no weights are published. It is a YOLOv8-nano (the Inkwell
+architecture) fine-tuned from the Ultralytics `yolov8n.pt` on pages the reader application had
+already analysed. `docs/training.md` describes the export and training commands.
+
+- **Data.** About 14,000 modern colour pages from the reader's library (13,487 after filters; 12,068
+  train, 1,419 validation, split by series and volume year so no volume is in both). The labels are
+  the pipeline's own output (`hybrid` with the Inkwell model), so they are pseudo-labels: pages
+  where panels overlap by more than 30% of the smaller one without being an inset, whole-page
+  fallbacks and books whose CBZ no longer matches the database were left out. Only a few dozen
+  pages were corrected by a person.
+- **Test set.** The human-corrected pages and the verified fixtures, never trained on, and no
+  training page shares a volume with a test page.
+- **Training.** 50 epochs (no early stop) at 640 px, batch 32, about 50 minutes on one 8 GB GPU.
+  Validation on the pseudo-labels: precision 0.95, recall 0.88, mAP50 0.939, mAP50-95 0.865.
+
+Measured with the harness (`--ml-model`), ml alone and as the `hybrid` partner:
+
+| Pages | Detector | Inkwell f1@50 | Inkwell f1@75 | Own model f1@50 | Own model f1@75 |
+|---|---|---|---|---|---|
+| 43 exported test pages | `ml` | 0.93 | 0.81 | 0.94 | 0.82 |
+| 43 exported test pages | `hybrid` | 0.92 | 0.83 | 0.93 | 0.85 |
+| 26 golden-age fixtures | `ml` | 0.96 | 0.79 | 0.97 | 0.83 |
+| 26 golden-age fixtures | `hybrid` | 0.99 | 0.88 | 0.97 | 0.90 |
+
+- **Alone it matches Inkwell**, with higher recall (0.96 against 0.94 on the exported pages, 0.99
+  against 0.95 on the fixtures) and slightly tighter boxes. It transfers to the golden-age pages
+  although it never saw one.
+- **Inkwell's `hybrid` is still the best setup on the fixtures** (page accuracy 0.88 against 0.73).
+  The Inkwell training pages are undocumented, so it may have seen similar scans.
+- **Size and speed are unchanged**: 12.8 MB against 12.3 MB, 13.0 ms against 13.5 ms per 640 px
+  inference on one CPU, because the architecture is the same. The gain is accuracy and licence
+  position, not cost.
+- **Treat gaps of a few points as noise.** The test sets have 43 and 26 pages, and the corrected
+  pages started from pipeline output that included Inkwell, which favours Inkwell on them.
+- **It cannot exceed its teacher by much yet.** Learning from the pipeline's own output copies the
+  pipeline. Corrected pages added to training are what would move it past `hybrid`.
+- **Licence.** For private use only. The training tool (Ultralytics) is AGPL-3.0 and the labels
+  derive partly from Inkwell's output, so the weights inherit the questions in the AGPL caveat
+  below. The pages and weights stay out of git (`samples/` and `models/` are ignored).
+
 ### Not tried: DeepPanel (segmentation)
 
 [DeepPanel](https://github.com/pedrovgs/DeepPanel) (Apache-2.0 code) is a TensorFlow U-Net that
