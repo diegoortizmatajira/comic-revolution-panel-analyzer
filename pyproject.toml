@@ -21,6 +21,8 @@ dependencies = [
 ml = ["onnxruntime>=1.20"]
 
 [dependency-groups]
+# Dataset export from the reader database (docs/training.md); not needed to run the service.
+export = ["psycopg[binary]>=3.2"]
 dev = [
     "pytest>=8.3",
     "pytest-asyncio>=0.24",
@@ -52,7 +54,7 @@ plugins = ["pydantic.mypy"]
 files = ["app", "tests"]
 
 [[tool.mypy.overrides]]
-module = ["cv2.*", "onnxruntime.*"]
+module = ["cv2.*", "onnxruntime.*", "psycopg.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
