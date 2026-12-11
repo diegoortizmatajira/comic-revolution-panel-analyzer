@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 from app.core.profiling import stage
 from app.domain.models import AnalysisResult, BoundingBox, NormalizedBox, OrderedPanel
+from app.services.detection.frames import shared_frame_lines
 
 if TYPE_CHECKING:
     from app.domain.models import ReadingDirection
@@ -31,12 +32,13 @@ class PanelAnalyzer:
         self._variant = variant
 
     def analyze(self, image: DecodedImage, direction: ReadingDirection) -> AnalysisResult:
-        with stage("detect"):
-            detection = self._detector.detect(image.pixels)
-        found = detection.panels
-        if self._refiner is not None:
-            with stage("refine"):
-                found = self._refiner.refine(image.pixels, found)
+        with shared_frame_lines():  # the detector and the refiner look for the same frame lines
+            with stage("detect"):
+                detection = self._detector.detect(image.pixels)
+            found = detection.panels
+            if self._refiner is not None:
+                with stage("refine"):
+                    found = self._refiner.refine(image.pixels, found)
         with stage("order"):
             ordering = self._ordering.order(found, direction)
 

@@ -11,6 +11,8 @@ that covers only part of a panel side. Two questions are answered from them:
 
 from __future__ import annotations
 
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
@@ -20,10 +22,35 @@ import numpy as np
 from app.core.profiling import stage
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from numpy.typing import NDArray
 
 _Region = tuple[int, int, int, int]  # y0, y1, x0, x1 (end-exclusive)
 _THIN_GUTTER = 0.04  # of the page width: narrower gaps between pieces are gutters, not dark art
+
+
+# While an analysis runs (see ``shared_frame_lines``): the page the lines were found on, and the
+# lines, per search parameters. The page is kept to compare by identity, so the cache can never
+# answer for another page (not even one that reuses a freed object's id).
+_shared: ContextVar[dict[tuple[float, float], tuple[object, FrameLines]] | None] = ContextVar(
+    "shared_frame_lines", default=None
+)
+
+
+@contextmanager
+def shared_frame_lines() -> Iterator[None]:
+    """Find the frame lines of a page once for everything that runs inside the block.
+
+    The detector and the refiner both ask for the lines of the same page with the same
+    parameters, and the Hough search behind them is the most expensive step of an analysis.
+    Outside the block nothing is cached, so a caller that does not open it behaves as before.
+    """
+    token = _shared.set({})
+    try:
+        yield
+    finally:
+        _shared.reset(token)
 
 
 @dataclass(frozen=True, slots=True)
@@ -43,6 +70,18 @@ class FrameLines:
         min_length: float = 0.12,
         max_tilt: float = 3.0,
     ) -> FrameLines:
+        shared = _shared.get()
+        if shared is None:
+            return cls._search(page, min_length, max_tilt)
+        hit = shared.get((min_length, max_tilt))
+        if hit is not None and hit[0] is page:
+            return hit[1]
+        found = cls._search(page, min_length, max_tilt)
+        shared[min_length, max_tilt] = (page, found)
+        return found
+
+    @classmethod
+    def _search(cls, page: NDArray[np.uint8], min_length: float, max_tilt: float) -> FrameLines:
         with stage("gray"):
             gray = cv2.cvtColor(page, cv2.COLOR_RGB2GRAY)
         height, width = gray.shape

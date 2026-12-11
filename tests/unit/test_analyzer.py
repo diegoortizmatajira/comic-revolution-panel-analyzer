@@ -1,13 +1,20 @@
 from collections.abc import Sequence
+from contextlib import nullcontext
+from typing import Any
 
+import cv2
 import numpy as np
+import pytest
 from app.domain.models import AnalysisResult, DetectedPanel, Detection, ImageSize, ReadingDirection
+from app.services import analyzer as analyzer_module
 from app.services.analyzer import FALLBACK_CONFIDENCE, PanelAnalyzer
+from app.services.detection.projection import ProjectionPanelDetector
+from app.services.detection.refine import EdgeSnapRefiner
 from app.services.image.decoder import DecodedImage
 from app.services.ordering.xy_cut import XYCutOrdering
 from numpy.typing import NDArray
 
-from tests.conftest import panel
+from tests.conftest import make_comic_page, panel
 
 
 class FakeDetector:
@@ -63,3 +70,35 @@ def test_single_panel_warns() -> None:
 def test_ambiguous_layout_warns() -> None:
     result = run([panel(0, 0, 60, 60), panel(40, 40, 60, 60)])
     assert any("ambiguous" in w for w in result.warnings)
+
+
+def _real_analysis() -> AnalysisResult:
+    page = make_comic_page([(40, 40, 320, 400), (40, 480, 320, 400)], size=(400, 940))
+    image = DecodedImage(page, ImageSize(400, 940))
+    analyzer = PanelAnalyzer(ProjectionPanelDetector(), XYCutOrdering(), EdgeSnapRefiner())
+    return analyzer.analyze(image, ReadingDirection.LTR)
+
+
+def test_the_detector_and_the_refiner_share_one_frame_line_search(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[int] = []
+    real = cv2.HoughLinesP
+
+    def counting(*args: Any, **kwargs: Any) -> Any:
+        calls.append(1)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(cv2, "HoughLinesP", counting)
+    _real_analysis()
+    # One search for the frame lines (projection and edge snapping both need them) and one for
+    # edge snapping's slanted lines, which use other parameters.
+    assert len(calls) == 2
+
+
+def test_sharing_the_frame_lines_does_not_change_the_result(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    shared = _real_analysis()
+    monkeypatch.setattr(analyzer_module, "shared_frame_lines", nullcontext)
+    assert _real_analysis() == shared
