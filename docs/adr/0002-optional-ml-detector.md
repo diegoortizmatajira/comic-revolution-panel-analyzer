@@ -92,6 +92,26 @@ Recall@50 of `ml` alone is 0.95 for Inkwell and 0.81 for D-FINE (worst on `borde
 - The same contamination and licence caveats as Inkwell apply, and the D-FINE weights' licence is
   not stated at all.
 
+### A third model: YOLOv12x (`mosesb/best-comic-panel-detection`)
+
+Not adopted. The Hugging Face model is a YOLOv12x fine-tuned in Ultralytics (one class, 640 px,
+Apache-2.0 tag, training set a Roboflow export whose size and licence are not stated; the card's
+mAP50-95 of 0.985 is on an unnamed validation split). It ships only `best.pt`; exporting it with
+`yolo export format=onnx imgsz=640` gives a 226 MB `[1, 5, 8400]` model that loads with the default
+`yolov8` output format. Measured on the 43 pages of the corpus at that time:
+
+| Detector | Inkwell f1@50 | Inkwell f1@75 | YOLOv12x f1@50 | YOLOv12x f1@75 |
+|---|---|---|---|---|
+| `ml` | 0.95 | 0.82 | 0.44 | 0.37 |
+| `hybrid` | 0.97 | 0.89 | 0.94 | 0.86 |
+
+- `ml` alone finds a third of the panels (precision 0.67, recall 0.33). Thresholds from 0.05 to 0.3
+  gave recall 0.33 to 0.42, so the default of 0.25 is not the cause.
+- Ultralytics' own predictor on the verified fixtures gave recall 0.28, so our letterbox and decoding
+  are not the cause either: the model does not transfer to these pages.
+- As the `hybrid` partner it stays below Inkwell, and it is 19 times the size and about twice as
+  slow on the evaluation run (34 s against 15 s).
+
 ### Hybrid policy
 
 `projection` is distrusted, and the model asked, when its result has **fewer than 3 panels** or a
