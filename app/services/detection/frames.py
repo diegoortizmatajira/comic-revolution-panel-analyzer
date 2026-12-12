@@ -28,6 +28,9 @@ if TYPE_CHECKING:
 
 _Region = tuple[int, int, int, int]  # y0, y1, x0, x1 (end-exclusive)
 _THIN_GUTTER = 0.04  # of the page width: narrower gaps between pieces are gutters, not dark art
+# Pages wider than this are searched scaled down to it (0 = always at full size). The Hough search
+# is the cost of an analysis and frame lines are long, so little is lost at this size.
+SEARCH_WIDTH = 0
 
 
 # While an analysis runs (see ``shared_frame_lines``): the page the lines were found on, and the
@@ -85,6 +88,12 @@ class FrameLines:
         with stage("gray"):
             gray = cv2.cvtColor(page, cv2.COLOR_RGB2GRAY)
         height, width = gray.shape
+        # The search runs on a page scaled to SEARCH_WIDTH: the votes and the gap scale with it
+        # and the segments are mapped back, so everything after it works in page pixels.
+        scale = SEARCH_WIDTH / width if 0 < SEARCH_WIDTH < width else 1.0
+        if scale < 1.0:
+            with stage("downscale"):
+                gray = cv2.resize(gray, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
         with stage("canny"):
             edges = cv2.Canny(gray, 60, 150)
         with stage("hough"):
@@ -92,16 +101,16 @@ class FrameLines:
                 edges,
                 1,
                 np.pi / 720,
-                120,
+                max(1, round(120 * scale)),
                 None,
-                int(min(width, height) * min_length),
-                12,
+                int(min(gray.shape) * min_length),
+                max(1, round(12 * scale)),
             )
         horizontal: list[tuple[int, int, int]] = []
         vertical: list[tuple[int, int, int]] = []
         if found is not None:
             for row in np.asarray(found).reshape(-1, 4).tolist():
-                x0, y0, x1, y1 = (int(v) for v in row)
+                x0, y0, x1, y1 = (round(v / scale) for v in row)
                 angle = abs(np.degrees(np.arctan2(y1 - y0, x1 - x0)))
                 angle = min(angle, 180 - angle)  # 0 = horizontal, 90 = vertical
                 if angle <= max_tilt:

@@ -3,6 +3,7 @@ from typing import Any
 import cv2
 import numpy as np
 import pytest
+from app.services.detection import frames as frames_module
 from app.services.detection.frames import FrameLines, _merge, shared_frame_lines
 
 from tests.conftest import make_comic_page
@@ -54,6 +55,19 @@ def test_find_reports_straight_frame_lines_of_a_drawn_page() -> None:
     found = FrameLines.find(page)
     assert any(abs(y - 303) <= 4 and x1 - x0 > 600 for y, x0, x1 in found.horizontal)
     assert any(abs(x - 43) <= 4 and y1 - y0 > 300 for x, y0, y1 in found.vertical)
+
+
+def test_a_downscaled_search_reports_the_lines_in_page_pixels(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    page = np.full((1200, 1600, 3), 255, dtype=np.uint8)
+    page[600:612, 80:1520] = 0
+    page[200:1000, 80:92] = 0
+    monkeypatch.setattr(frames_module, "SEARCH_WIDTH", 640)
+    found = FrameLines.find(page)
+    assert (found.height, found.width) == (1200, 1600)
+    assert any(abs(y - 606) <= 8 and x1 - x0 > 1200 for y, x0, x1 in found.horizontal)
+    assert any(abs(x - 86) <= 8 and y1 - y0 > 600 for x, y0, y1 in found.vertical)
 
 
 def _count_hough(monkeypatch: pytest.MonkeyPatch) -> list[int]:

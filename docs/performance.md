@@ -84,6 +84,35 @@ Hybrid detector (`panels-full.onnx`), edge snapping and caption claiming on, 16 
 1. ~~Compute `FrameLines` once per analysis and reuse it in edge snapping.~~ Done.
 2. ~~Serve `_slanted_lines` from the same Hough pass.~~ Not possible with identical results; done
    with a downscaled search instead (see above).
-3. Run the projection detector's `FrameLines.find` on a downscaled page too (about 300 ms per
-   page, now the largest single cost). Same kind of trade: check it with `python -m
-   app.evaluation` against `docs/evaluation/baseline.json`, and look at the pages that change.
+3. ~~Run the projection detector's `FrameLines.find` on a downscaled page too.~~ Built, left off
+   (see below).
+
+## Tried and left off: downscaled frame-line search (#16, step 3)
+
+`frames.SEARCH_WIDTH` (0 = full size, the default) scales the page down to that width before the
+Hough search of `FrameLines.find`, with votes and gap scaled with it; segments come back in page
+pixels. It is a module setting, not exposed in `Settings`. It is faster, but it changes the output
+too much to turn on without looking at the pages:
+
+| `SEARCH_WIDTH` | `frame_lines` | whole request | library pages that change (of 90) |
+|---|---|---|---|
+| 0 (default) | 340 ms | 725 ms | 0 |
+| 1280 | 203 ms | 605 ms | 15 |
+| 960 | 148 ms | 559 ms | 20 |
+| 640 | 73 ms | 477 ms | 23 |
+
+(16 real pages, 4.3 Mpx on average; the changed-page counts use the same 90 pages sampled from a
+personal library as step 2, comparing the final panels of the hybrid detector with edge-snap and
+caption-claim.)
+
+- Unlike the slanted-line search, these lines decide where the projection detector cuts the page,
+  so a change is not bounded: on 1280, 2 pages get a different panel count and a few boxes move
+  by over 1000 px because a whole cut moves (for example one page goes from 3 panels to 2).
+  Which result is better was not judged page by page.
+- On the labelled corpus (`--corpus tests/fixtures --corpus samples`, 43 pages) 1280 scores the
+  same as full size. 960 loses a panel on `fixtures/western_fighters_6` and 640 breaks
+  `samples/010`.
+- The `samples/dataset` labels are the service's own output, so they cannot tell which answer is
+  right.
+- To turn it on, pick a width, render the pages that change, and decide; 1280 saves about 120 ms
+  per request. If it is made a setting, bump the version of the projection detector.
