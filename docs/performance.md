@@ -72,6 +72,12 @@ Hybrid detector (`panels-full.onnx`), edge snapping and caption claiming on, 16 
     px; 4 of the 11 above 30 px). The largest ones are on slanted or overlapping layouts and
     neither answer is clearly better when viewed. The refiner can move an edge by at most 4% of
     the page height, which bounds the difference.
+- **`content_mask` looks the squared colour distance up per channel (#16).** The distance to the
+  page colour is a sum of per-channel terms, so each one comes from a 256-entry table and the sum
+  is compared with the squared tolerance: no float copy of the page and no square root. The mask is
+  bit-for-bit identical to the old `np.linalg.norm` one (1050 page, tolerance and border
+  combinations checked, and a regression test). The stage went from about 175 ms to 26 ms per
+  page; the whole request from 776 ms to about 702 ms.
 
 ## Ideas, in order of risk
 
