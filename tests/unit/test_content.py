@@ -1,5 +1,12 @@
+import cv2
 import numpy as np
-from app.services.detection.content import border_paper, content_mask, local_content_mask
+import pytest
+from app.services.detection.content import (
+    border_paper,
+    content_mask,
+    estimate_background,
+    local_content_mask,
+)
 
 
 def stained_page() -> np.ndarray:
@@ -33,3 +40,19 @@ def test_local_mask_falls_back_to_the_page_colour_without_reachable_paper() -> N
     page = np.full((100, 100, 3), 255, dtype=np.uint8)
     page[:, :] = (200, 90, 60)  # art to the very edge: no border-connected paper to learn from
     assert local_content_mask(page).shape == (100, 100)
+
+
+@pytest.mark.parametrize("tolerance", [5.0, 12.5, 37.3, 40.0, 55.0, 99.9, 120.0])
+def test_content_mask_equals_the_distance_to_the_page_colour(tolerance: float) -> None:
+    # The mask is computed from per-channel lookups of the squared distance; it must give the
+    # same answer as the plain Euclidean distance it replaced, noise included.
+    rng = np.random.default_rng(3)
+    page = stained_page()
+    noisy = np.clip(page.astype(np.int16) + rng.integers(-30, 31, page.shape), 0, 255)
+    for image in (page, noisy.astype(np.uint8)):
+        background = estimate_background(image, 0.01)
+        distance = np.linalg.norm(image.astype(np.float32) - background, axis=2)
+        expected = np.asarray(
+            cv2.medianBlur((distance > tolerance).astype(np.uint8), 3), dtype=bool
+        )
+        assert np.array_equal(content_mask(image, tolerance, 0.01), expected)

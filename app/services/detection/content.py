@@ -89,8 +89,13 @@ def content_mask(
 ) -> Mask:
     """True where a pixel differs from the page colour by more than ``tolerance``."""
     background = estimate_background(page, border_fraction)
-    distance = np.linalg.norm(page.astype(np.float32) - background, axis=2)
-    return _clean(distance > tolerance)
+    # The distance to one background colour is a sum of per-channel terms that depend only on the
+    # channel's value (0-255), so each term is looked up instead of computed for every pixel. The
+    # comparison is on the squared distance (no square root); both sides are exact in float32.
+    levels = np.arange(256, dtype=np.float32)
+    squares = [(levels - background[channel]) ** 2 for channel in range(3)]
+    distance_sq = squares[0][page[..., 0]] + squares[1][page[..., 1]] + squares[2][page[..., 2]]
+    return _clean(distance_sq > np.float32(tolerance) ** 2)
 
 
 def local_content_mask(
