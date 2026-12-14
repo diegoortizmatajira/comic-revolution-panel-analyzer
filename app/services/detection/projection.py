@@ -270,7 +270,7 @@ def _has_thin_line(edge: NDArray[np.float64], length: int) -> bool:
 
 class ProjectionPanelDetector:
     name = "projection"
-    version = "9"
+    version = "10"
 
     def __init__(  # noqa: PLR0913
         self,
