@@ -51,6 +51,9 @@ _MIN_MAIN = 0.1  # of the page: the bleeding panel an inset layout leaves must b
 _BAND_REACH = 0.0225  # of the page width: how far from a divider line its band may start
 _BAND_TOLERANCE = 30  # colour distance within which a column counts as one flat colour
 _BAND_SHARE = 0.9  # share of a column's rows that must match its colour
+_SOLID_REACH = 0.004  # of the page width: how far beside a line its stroke may sit
+_SOLID_INK = 70  # grey level below which a pixel is ink
+_SOLID_SHARE = 0.8  # share of the line's length that must be ink
 _BAND_MIN = 0.004  # of the page width: the narrowest band that counts as a gutter
 _CAPTION_HEIGHT = 0.06  # of the page: a caption box is no taller than this
 _CAPTION_ASPECT = 4.0  # and at least this many times wider than tall
@@ -63,6 +66,7 @@ _ENCLOSED_EDGE = 0.03  # of the region: how close to its edges the frame lines o
 _ENCLOSED_WIDTH = 0.012  # of the region: the widest frame line; a wider solid strip is a stain
 _ENCLOSED_MIN_WIDTH = 8  # pixels: a frame line is never thinner than this limit allows
 _ENCLOSED_SHARE = 0.9  # share of a band a frame line must cover to run through it
+_FULL_ROW = 0.7  # share of the width a row line covers to be a cut across the whole region
 _MAX_FRAME_TRIES = 6  # frame lines tried per region, longest first
 
 
@@ -228,6 +232,20 @@ def _has_band(page: NDArray[np.uint8] | None, region: _Region, x: int) -> bool:
         run = run + 1 if column_is_flat else 0
         longest = max(longest, run)
     return bool(longest >= max(4, _BAND_MIN * page.shape[1]))
+
+
+def _is_solid(page: NDArray[np.uint8] | None, region: _Region, x: int) -> bool:
+    """True if the line at column ``x`` is an unbroken stroke of ink along the region.
+
+    A frame is drawn in one solid stroke. A line inside a panel (the edge of a wall, a sword) is
+    ink only in patches, so it is no divider even when a flat band runs beside it.
+    """
+    if page is None:
+        return True
+    y0, y1, *_ = region
+    reach = round(_SOLID_REACH * page.shape[1])
+    grey = page[y0:y1, max(0, x - reach) : x + reach + 1].astype(np.int16).mean(axis=2)
+    return bool(((grey < _SOLID_INK).mean(axis=0) >= _SOLID_SHARE).any())
 
 
 def _is_wide(region: _Region, page_width: int) -> bool:
@@ -694,19 +712,33 @@ class ProjectionPanelDetector:
                     padded[y0:y1, x0:x1] = half
                     self._split(padded, (y0, y1, x0, x1), depth + 1, out, frames)
                 return
-            big_enough = (y1 - y0) * (x1 - x0) >= self._min_area_ratio * mask.shape[0] * mask.shape[
-                1
-            ]
-            candidates = frames.lines.cut_rows((y0, y1, x0, x1)) if big_enough else []
-            for cut in candidates[:_MAX_FRAME_TRIES]:
-                if self._cut_pays_off(mask, (y0, y1, x0, x1), cut, depth, frames):
-                    frames.cuts.append(cut)
-                    self._split(mask, (y0, cut, x0, x1), depth + 1, out, frames)
-                    self._split(mask, (cut, y1, x0, x1), depth + 1, out, frames)
-                    return
-            if big_enough and self._cut_at_column(mask, (y0, y1, x0, x1), depth, out, frames):
+            if self._cut_at_frames(mask, (y0, y1, x0, x1), depth, out, frames):
                 return
         out.append((y0, y1, x0, x1))
+
+    def _cut_at_frames(
+        self, mask: Mask, region: _Region, depth: int, out: list[_Region], frames: _Frames
+    ) -> bool:
+        """Cut a region that has no gutter along frame lines; True if it cut."""
+        y0, y1, x0, x1 = region
+        if (y1 - y0) * (x1 - x0) < self._min_area_ratio * mask.shape[0] * mask.shape[1]:
+            return False
+        rows = frames.lines.cut_rows(region)
+        if (
+            rows
+            and not frames.lines.cut_rows(region, min_cover=_FULL_ROW)
+            and self._cut_at_column(mask, region, depth, out, frames)
+        ):
+            # Row lines that cover only part of the width are the edge between stacked panels
+            # beside a tall one: a divider down the whole region comes first.
+            return True
+        for cut in rows[:_MAX_FRAME_TRIES]:
+            if self._cut_pays_off(mask, region, cut, depth, frames):
+                frames.cuts.append(cut)
+                self._split(mask, (y0, cut, x0, x1), depth + 1, out, frames)
+                self._split(mask, (cut, y1, x0, x1), depth + 1, out, frames)
+                return True
+        return self._cut_at_column(mask, region, depth, out, frames)
 
     def _cut_at_column(
         self, mask: Mask, region: _Region, depth: int, out: list[_Region], frames: _Frames
@@ -720,8 +752,10 @@ class ProjectionPanelDetector:
         y0, y1, x0, x1 = region
         for col in frames.lines.cut_cols(region):
             west, east = (y0, y1, x0, col), (y0, y1, col, x1)
-            if _has_band(frames.page, region, col) and all(
-                frames.lines.framed_sides(r) >= _FRAMED_SIDES for r in (west, east)
+            if (
+                _is_solid(frames.page, region, col)
+                and _has_band(frames.page, region, col)
+                and all(frames.lines.framed_sides(r) >= _FRAMED_SIDES for r in (west, east))
             ):
                 self._split(mask, west, depth + 1, out, frames)
                 self._split(mask, east, depth + 1, out, frames)
