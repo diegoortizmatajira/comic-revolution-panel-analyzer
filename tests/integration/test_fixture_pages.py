@@ -106,10 +106,12 @@ KNOWN_FAILURES = {
     "midnight-mistery-004-07": "narrow gutter holds 22% ink, above the cut threshold; a valley cut "
     "finds it but then white balloons read as gutters and split other panels",
     "moon-mullings-003-03": "two open-framed bottom panels with no gutter stay merged; a frame "
-    "line between panels cannot be told from a line inside one panel",
+    "line between panels cannot be told from a line inside one panel; the divider is the open "
+    "edge of the art (a doorway), not a solid stroke or a flat band, so neither gate accepts it",
     "moon-mullings-003-09": "the two top panels touch through art (27% of the path between them "
     "is ink)",
-    "moon-mullings-003-16": "open frames and overlapping balloons leave no clean gutter",
+    "moon-mullings-003-16": "open frames and overlapping balloons leave no clean gutter; the top "
+    "four panels form a pinwheel, so no straight row or column cut separates them",
 }
 
 
